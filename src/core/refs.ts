@@ -4,6 +4,8 @@
  * String literals inside formulas are never touched.
  */
 
+import { t as text } from './language.ts';
+
 export interface CellRef {
   sheet?: string;
   /** 0-based column, or -1 for a whole-row reference. */
@@ -35,11 +37,16 @@ export const address = (col: number, row: number) => `${indexToCol(col)}${row + 
 
 export function parseAddress(a1: string): { col: number; row: number } {
   const m = /^\$?([A-Z]{1,3})\$?(\d+)$/i.exec(a1);
-  if (!m) throw new Error(`Invalid cell address ${a1}`);
+  if (!m) throw new Error(text(`Invalid cell address ${a1}`, `Geçersiz hücre adresi: ${a1}`));
   const col = colToIndex(m[1]);
   const row = Number(m[2]) - 1;
   if (!Number.isSafeInteger(row) || row < 0 || row >= 1_048_576 || col >= 16_384)
-    throw new Error(`Cell address ${a1} is outside Excel's worksheet bounds`);
+    throw new Error(
+      text(
+        `Cell address ${a1} is outside Excel's worksheet bounds`,
+        `${a1} hücre adresi Excel sayfasının sınırları dışında`,
+      ),
+    );
   return { col, row };
 }
 
@@ -52,11 +59,22 @@ export interface RefToken {
   b?: CellRef;
 }
 
-const SHEET = "(?:'(?:[^']|'')+'|[A-Za-z_][\\w.]*)!";
+// Sheet and defined names may use any letter (Özet, Résumé, 概要), so \w is not enough here.
+const LETTER = '\\p{L}\\p{M}';
+const WORD = `${LETTER}\\p{N}_`;
+const SHEET = `(?:'(?:[^']|'')+'|[${LETTER}_][${WORD}.]*)!`;
 const CELL = '\\$?[A-Za-z]{1,3}\\$?\\d+';
 const COLS = '\\$?[A-Za-z]{1,3}:\\$?[A-Za-z]{1,3}';
 const ROWS = '\\$?\\d+:\\$?\\d+';
-const REF = new RegExp(`(${SHEET})?(?:(${CELL})(?::(${CELL}))?|(${COLS})|(${ROWS}))`, 'y');
+const REF = new RegExp(`(${SHEET})?(?:(${CELL})(?::(${CELL}))?|(${COLS})|(${ROWS}))`, 'uy');
+const EXTERNAL = new RegExp(`^[${LETTER}_][${WORD}.]*![A-Za-z$0-9:]+`, 'u');
+const PLAIN_SHEET = new RegExp(`^[${LETTER}_][${WORD}.]*$`, 'u');
+const BEFORE = new RegExp(`[${WORD}.$']$`, 'u');
+const AFTER = new RegExp(`^[${WORD}(.]`, 'u');
+const SPACE_LEFT = new RegExp(`[${WORD}$)\\]']$`, 'u');
+const SPACE_RIGHT = new RegExp(`^[${WORD}$('\\[]`, 'u');
+const FUNCTION = new RegExp(`([${LETTER}_][${WORD}.]*)\\s*\\(`, 'gu');
+const NUMBER = new RegExp(`(?<![${WORD}.$])(\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?)(?![${WORD}.])`, 'gu');
 
 function parseCell(text: string, sheet?: string): CellRef {
   const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(text)!;
@@ -82,7 +100,7 @@ export function findRefs(formula: string): RefToken[] {
         if (formula[i] === '[') depth++;
         if (formula[i] === ']') depth--;
       }
-      const external = /^[A-Za-z_][\w.]*![A-Za-z$0-9:]+/.exec(formula.slice(i));
+      const external = EXTERNAL.exec(formula.slice(i));
       if (external) i += external[0].length;
       continue;
     }
@@ -94,7 +112,7 @@ export function findRefs(formula: string): RefToken[] {
       continue;
     }
     const prev = i > 0 ? formula[i - 1] : '';
-    if (/[\w.$']/.test(prev) && ch !== "'") {
+    if (BEFORE.test(prev) && ch !== "'") {
       i++;
       continue;
     }
@@ -104,7 +122,7 @@ export function findRefs(formula: string): RefToken[] {
       const end = i + m[0].length;
       const next = formula[end] ?? '';
       // "LOG10(" is a function, "Revenue2026" a name: both end without a reference boundary.
-      if (!/[\w(.]/.test(next)) {
+      if (!AFTER.test(next)) {
         const sheet = unquoteSheet(m[1]);
         if (m[2])
           tokens.push({
@@ -174,7 +192,7 @@ function cellText(ref: CellRef): string {
 
 function sheetText(sheet?: string): string {
   if (!sheet) return '';
-  return /^[A-Za-z_][\w.]*$/.test(sheet) ? `${sheet}!` : `'${sheet.replace(/'/g, "''")}'!`;
+  return PLAIN_SHEET.test(sheet) ? `${sheet}!` : `'${sheet.replace(/'/g, "''")}'!`;
 }
 
 /** Rewrite every reference through `map`. */
@@ -240,7 +258,7 @@ export function normalize(formula: string): string {
       space = true;
       continue;
     }
-    if (space && /[\w$)\]']/.test(out.at(-1) ?? '') && /[\w$('\[]/.test(ch)) out += ' ';
+    if (space && SPACE_LEFT.test(out) && SPACE_RIGHT.test(ch)) out += ' ';
     space = false;
     if (ch === '"' && !inSheet) inString = !inString;
     if (ch === "'" && !inString) inSheet = !inSheet;
@@ -251,15 +269,13 @@ export function normalize(formula: string): string {
 
 /** Function names used in a formula, upper-case, with repeats. */
 export function functions(formula: string): string[] {
-  return [...stripStrings(formula).matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map((m) => m[1].toUpperCase());
+  return [...stripStrings(formula).matchAll(FUNCTION)].map((m) => m[1].toUpperCase());
 }
 
 /** Numeric literals outside references and strings. */
 export function literals(formula: string): number[] {
   const masked = maskRefs(stripStrings(formula));
-  return [...masked.matchAll(/(?<![\w.$])(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w.])/g)].map((m) =>
-    Number(m[1]),
-  );
+  return [...masked.matchAll(NUMBER)].map((m) => Number(m[1]));
 }
 
 function stripStrings(formula: string): string {

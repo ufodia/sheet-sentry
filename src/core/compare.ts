@@ -1,4 +1,5 @@
 import { alignRows, rowMapper, type RowOp } from './align.ts';
+import { language, t } from './language.ts';
 import {
   address,
   cellsIn,
@@ -110,6 +111,40 @@ export const TITLE: Record<Kind, string> = {
   'macros-added': 'Macros added',
   'external-link-added': 'External workbook link added',
 };
+
+const TITLE_TR: Record<Kind, string> = {
+  'formula-hardcoded': 'Formülün yerine kendi sonucu yazılmış',
+  'formula-to-value': 'Formülün yerine sabit yazılmış',
+  'error-introduced': 'Yeni hata',
+  'range-shrunk': 'Aralık bütün satırları kapsamıyor',
+  'error-masked': 'Hatalar artık gizleniyor (IFERROR)',
+  'literal-changed': 'Formülün içindeki sayı değişmiş',
+  'references-changed': 'Formül başka bir yeri gösteriyor',
+  'pattern-break': 'Formül satır ya da sütun düzenini bozuyor',
+  'formula-edited': 'Formül değişmiş',
+  'range-grew': 'Aralık büyümüş',
+  'input-changed': 'Girilen değer değişmiş',
+  'text-changed': 'Metin değişmiş',
+  'value-to-formula': 'Sabitin yerine formül yazılmış',
+  'cell-added': 'Hücre eklenmiş',
+  'cell-removed': 'Hücre boşaltılmış',
+  'format-changed': 'Sayı biçimi değişmiş',
+  'output-changed': 'Sonuç yeniden hesaplanmış',
+  'row-hidden': 'Satır gizlenmiş',
+  'rows-inserted': 'Satır eklenmiş',
+  'rows-deleted': 'Satır silinmiş',
+  'sheet-added': 'Sayfa eklenmiş',
+  'sheet-removed': 'Sayfa silinmiş',
+  'sheet-hidden': 'Sayfa gizlenmiş',
+  'sheet-shown': 'Sayfa yeniden görünür olmuş',
+  'name-changed': 'Adlandırılmış aralık değişmiş',
+  'name-added': 'Adlandırılmış aralık eklenmiş',
+  'name-removed': 'Adlandırılmış aralık silinmiş',
+  'macros-added': 'Makro eklenmiş',
+  'external-link-added': 'Dış çalışma kitabı bağlantısı eklenmiş',
+};
+
+export const titleOf = (kind: Kind) => t(TITLE[kind], TITLE_TR[kind]);
 
 export interface CellState {
   formula?: string;
@@ -234,7 +269,20 @@ const referenceError = (cell: Cell) =>
   cell.type === 'e' || /#REF!/i.test((cell.formula ?? '').replace(/"(?:[^"]|"")*"/g, ''));
 
 const describeValue = (v: Cell['value']) =>
-  v === undefined ? '(no cached value)' : typeof v === 'string' ? `"${v}"` : valueText(v);
+  v === undefined
+    ? t('(no cached value)', '(kayıtlı değer yok)')
+    : typeof v === 'string'
+      ? `"${v}"`
+      : typeof v === 'number' && language() === 'tr'
+        ? v.toLocaleString('tr', { maximumSignificantDigits: 12 })
+        : valueText(v);
+
+const percentChange = (from: number, to: number) => {
+  const change = (to - from) / Math.abs(from);
+  return language() === 'tr'
+    ? change.toLocaleString('tr', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    : `${(change * 100).toFixed(1)} %`;
+};
 
 /** Formula cells whose R1C1 form differs from both neighbours that agree with each other. */
 function patternBreaks(sheet: Sheet): Map<string, string> {
@@ -256,7 +304,13 @@ function patternBreaks(sheet: Sheet): Map<string, string> {
       const a = r1c1.get(d1);
       const b = r1c1.get(d2);
       if (a && a === b && a !== form)
-        breaks.set(ref, `${d1} and ${d2} share one formula pattern; this cell does not`);
+        breaks.set(
+          ref,
+          t(
+            `${d1} and ${d2} share one formula pattern; this cell does not`,
+            `${d1} ve ${d2} aynı formül düzeninde, bu hücre değil`,
+          ),
+        );
     }
   }
   return breaks;
@@ -297,13 +351,19 @@ function formulaDifference(expected: string, found: string): FormulaVerdict | nu
   const masked = masking(found) > masking(expected);
   const actual = masked ? unwrapMask(found) : found;
   if (masked)
-    notes.push({ kind: 'error-masked', text: 'Wrapped in IFERROR/IFNA: errors now show as a normal value' });
+    notes.push({
+      kind: 'error-masked',
+      text: t(
+        'Wrapped in IFERROR/IFNA: errors now show as a normal value',
+        'IFERROR/IFNA içine alınmış: hatalar artık normal bir değer gibi görünüyor',
+      ),
+    });
   const le = literals(expected).sort((a, b) => a - b);
   const la = literals(actual).sort((a, b) => a - b);
   if (le.join(',') !== la.join(','))
     notes.push({
       kind: 'literal-changed',
-      text: `Numbers in the formula changed: ${le.join(', ') || 'none'} → ${la.join(', ') || 'none'}`,
+      text: `${t('Numbers in the formula changed', 'Formüldeki sayılar değişmiş')}: ${le.join(', ') || t('none', 'yok')} → ${la.join(', ') || t('none', 'yok')}`,
     });
   const re = ranges(expected);
   const ra = ranges(actual);
@@ -320,14 +380,25 @@ function formulaDifference(expected: string, found: string): FormulaVerdict | nu
       if (inside && cellsIn(e) > 1)
         notes.push({
           kind: 'range-shrunk',
-          text: `${rangeText(e)} became ${rangeText(a)}: ${cellsIn(e) - cellsIn(a)} cell(s) dropped`,
+          text: t(
+            `${rangeText(e)} became ${rangeText(a)}: ${cellsIn(e) - cellsIn(a)} cell(s) dropped`,
+            `${rangeText(e)} yerine ${rangeText(a)}: ${cellsIn(e) - cellsIn(a)} hücre dışarıda kalmış`,
+          ),
         });
-      else if (around) notes.push({ kind: 'range-grew', text: `${rangeText(e)} became ${rangeText(a)}` });
+      else if (around)
+        notes.push({
+          kind: 'range-grew',
+          text: t(`${rangeText(e)} became ${rangeText(a)}`, `${rangeText(e)} yerine ${rangeText(a)}`),
+        });
       else notes.push({ kind: 'references-changed', text: `${rangeText(e)} → ${rangeText(a)}` });
     });
-  } else notes.push({ kind: 'references-changed', text: `${re.length} reference(s) → ${ra.length}` });
+  } else
+    notes.push({
+      kind: 'references-changed',
+      text: t(`${re.length} reference(s) → ${ra.length}`, `${re.length} başvuru → ${ra.length}`),
+    });
   if (!notes.length && normalize(expected) !== normalize(actual))
-    notes.push({ kind: 'formula-edited', text: 'The formula was rewritten' });
+    notes.push({ kind: 'formula-edited', text: t('The formula was rewritten', 'Formül yeniden yazılmış') });
   notes.sort((x, y) => rank(SEVERITY[x.kind]) - rank(SEVERITY[y.kind]));
   return { kind: notes[0].kind, notes: notes.map((n) => n.text) };
 }
@@ -345,24 +416,35 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
   if (edited.hasMacros && !original.hasMacros)
     add({
       kind: 'macros-added',
-      sheet: '(workbook)',
-      detail: 'The edited file contains a VBA project; the original did not.',
+      sheet: t('(workbook)', '(çalışma kitabı)'),
+      detail: t(
+        'The edited file contains a VBA project; the original did not.',
+        'Düzenlenen dosyada bir VBA projesi var, özgün dosyada yoktu.',
+      ),
     });
   if (edited.externalLinks > original.externalLinks)
     add({
       kind: 'external-link-added',
-      sheet: '(workbook)',
-      detail: `${edited.externalLinks - original.externalLinks} link(s) to other workbooks were added.`,
+      sheet: t('(workbook)', '(çalışma kitabı)'),
+      detail: t(
+        `${edited.externalLinks - original.externalLinks} link(s) to other workbooks were added.`,
+        `Başka çalışma kitaplarına ${edited.externalLinks - original.externalLinks} bağlantı eklenmiş.`,
+      ),
     });
   for (const [name, f] of edited.names) {
     const before = original.names.get(name);
-    if (before === undefined) add({ kind: 'name-added', sheet: '(names)', detail: `${name} = ${f}` });
+    if (before === undefined)
+      add({ kind: 'name-added', sheet: t('(names)', '(adlar)'), detail: `${name} = ${f}` });
     else if (normalize(before) !== normalize(f))
-      add({ kind: 'name-changed', sheet: '(names)', detail: `${name}: ${before} → ${f}` });
+      add({ kind: 'name-changed', sheet: t('(names)', '(adlar)'), detail: `${name}: ${before} → ${f}` });
   }
   for (const [name, f] of original.names)
     if (!edited.names.has(name))
-      add({ kind: 'name-removed', sheet: '(names)', detail: `${name} (was ${f})` });
+      add({
+        kind: 'name-removed',
+        sheet: t('(names)', '(adlar)'),
+        detail: t(`${name} (was ${f})`, `${name} (önceden ${f})`),
+      });
 
   const originalByName = new Map(original.sheets.map((s) => [s.name, s]));
   const editedByName = new Map(edited.sheets.map((s) => [s.name, s]));
@@ -416,7 +498,11 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
       if (!prev || rank(c.severity) < rank(prev.severity)) result.marks.set(c.cell, c);
     };
     if (!before) {
-      add({ kind: 'sheet-added', sheet: sheet.name, detail: `${sheet.cells.size} cell(s)` });
+      add({
+        kind: 'sheet-added',
+        sheet: sheet.name,
+        detail: t(`${sheet.cells.size} cell(s)`, `${sheet.cells.size} hücre`),
+      });
       for (const [ref, cell] of sheet.cells)
         if (referenceError(cell))
           mark(
@@ -425,7 +511,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
               sheet: sheet.name,
               cell: ref,
               after: state(cell),
-              detail: `A new sheet contains an error at ${ref}.`,
+              detail: t(
+                `A new sheet contains an error at ${ref}.`,
+                `Yeni sayfanın ${ref} hücresinde hata var.`,
+              ),
             }),
           );
       continue;
@@ -436,11 +525,18 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
         sheet: sheet.name,
         detail:
           sheet.state === 'veryHidden'
-            ? 'Set to very hidden: it does not appear in the Unhide list.'
-            : 'The sheet tab is now hidden.',
+            ? t(
+                'Set to very hidden: it does not appear in the Unhide list.',
+                'Tamamen gizlenmiş: Göster listesinde de çıkmıyor.',
+              )
+            : t('The sheet tab is now hidden.', 'Sayfa sekmesi artık gizli.'),
       });
     if (before.state !== 'visible' && sheet.state === 'visible')
-      add({ kind: 'sheet-shown', sheet: sheet.name, detail: 'A hidden sheet is now visible.' });
+      add({
+        kind: 'sheet-shown',
+        sheet: sheet.name,
+        detail: t('A hidden sheet is now visible.', 'Gizli bir sayfa artık görünüyor.'),
+      });
 
     const rowOps = ops.get(sheet.name)!;
     const remap = (row: number, sheetName?: string) =>
@@ -467,7 +563,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
         kind: 'rows-inserted',
         sheet: sheet.name,
         cell: address(0, r0),
-        detail: r0 === r1 ? `Row ${r0 + 1}` : `Rows ${r0 + 1}–${r1 + 1}`,
+        detail:
+          r0 === r1
+            ? t(`Row ${r0 + 1}`, `${r0 + 1}. satır`)
+            : t(`Rows ${r0 + 1}–${r1 + 1}`, `${r0 + 1}–${r1 + 1}. satırlar`),
       });
       // New rows have no "before", but an error in them is still new.
       for (let r = r0; r <= r1; r++)
@@ -482,7 +581,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
                 sheet: sheet.name,
                 cell: ref,
                 after: { formula: cell.formula, value: cell.value, format: cell.format },
-                detail: `An inserted row shows ${cell.type === 'e' ? cell.value : '#REF!'}${cell.formula ? ` from =${cell.formula}` : ''}`,
+                detail: t(
+                  `An inserted row shows ${cell.type === 'e' ? cell.value : '#REF!'}${cell.formula ? ` from =${cell.formula}` : ''}`,
+                  `Eklenen satırda ${cell.type === 'e' ? cell.value : '#REF!'} görünüyor${cell.formula ? `, formül: =${cell.formula}` : ''}`,
+                ),
               }),
             );
         }
@@ -493,7 +595,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
         kind: 'rows-deleted',
         sheet: sheet.name,
         originalCell: address(0, r0),
-        detail: r0 === r1 ? `Original row ${r0 + 1}` : `Original rows ${r0 + 1}–${r1 + 1}`,
+        detail:
+          r0 === r1
+            ? t(`Original row ${r0 + 1}`, `Özgün dosyada ${r0 + 1}. satır`)
+            : t(`Original rows ${r0 + 1}–${r1 + 1}`, `Özgün dosyada ${r0 + 1}–${r1 + 1}. satırlar`),
       });
     }
 
@@ -505,7 +610,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
             kind: 'row-hidden',
             sheet: sheet.name,
             cell: address(0, op.b),
-            detail: `Row ${op.b + 1} is now hidden; its contents are invisible on screen and in most printouts.`,
+            detail: t(
+              `Row ${op.b + 1} is now hidden; its contents are invisible on screen and in most printouts.`,
+              `${op.b + 1}. satır artık gizli. İçeriği ekranda ve çoğu yazıcı çıktısında görünmez.`,
+            ),
           }),
         );
       }
@@ -532,7 +640,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
             kind: 'cell-removed',
             ...base,
             cell: undefined,
-            detail: `${oref} held ${a.formula !== undefined ? '=' + a.formula : describeValue(a.value)}`,
+            detail: t(
+              `${oref} held ${a.formula !== undefined ? '=' + a.formula : describeValue(a.value)}`,
+              `${oref} hücresinde ${a.formula !== undefined ? '=' + a.formula : describeValue(a.value)} vardı`,
+            ),
           });
           continue;
         }
@@ -542,7 +653,9 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
               kind: referenceError(b) ? 'error-introduced' : 'cell-added',
               ...base,
               detail:
-                b.formula !== undefined ? `New formula =${b.formula}` : `New value ${describeValue(b.value)}`,
+                b.formula !== undefined
+                  ? `${t('New formula', 'Yeni formül')} =${b.formula}`
+                  : `${t('New value', 'Yeni değer')} ${describeValue(b.value)}`,
             }),
           );
           continue;
@@ -554,14 +667,21 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
             add({
               kind: 'error-introduced',
               ...base,
-              detail: `Now shows ${y.value}${y.formula ? ` from =${y.formula}` : ''}`,
+              detail: t(
+                `Now shows ${y.value}${y.formula ? ` from =${y.formula}` : ''}`,
+                `Artık ${y.value} gösteriyor${y.formula ? `, formül: =${y.formula}` : ''}`,
+              ),
             }),
           );
           continue;
         }
         if (referenceError(y) && !referenceError(x)) {
           mark(
-            add({ kind: 'error-introduced', ...base, detail: `The formula lost a reference: =${y.formula}` }),
+            add({
+              kind: 'error-introduced',
+              ...base,
+              detail: `${t('The formula lost a reference', 'Formül bir başvurusunu kaybetmiş')}: =${y.formula}`,
+            }),
           );
           continue;
         }
@@ -576,8 +696,14 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
               kind: own ? 'formula-hardcoded' : 'formula-to-value',
               ...base,
               detail: own
-                ? `=${x.formula} was replaced by its last result ${describeValue(y.value)}. It will no longer update.`
-                : `=${x.formula} was replaced by the constant ${describeValue(y.value)} (it calculated ${describeValue(x.value)}).`,
+                ? t(
+                    `=${x.formula} was replaced by its last result ${describeValue(y.value)}. It will no longer update.`,
+                    `=${x.formula} yerine son sonucu olan ${describeValue(y.value)} yazılmış. Artık güncellenmez.`,
+                  )
+                : t(
+                    `=${x.formula} was replaced by the constant ${describeValue(y.value)} (it calculated ${describeValue(x.value)}).`,
+                    `=${x.formula} yerine ${describeValue(y.value)} sabiti yazılmış (formülün sonucu: ${describeValue(x.value)}).`,
+                  ),
             }),
           );
           continue;
@@ -587,7 +713,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
             add({
               kind: 'value-to-formula',
               ...base,
-              detail: `${describeValue(x.value)} is now =${y.formula}`,
+              detail: t(
+                `${describeValue(x.value)} is now =${y.formula}`,
+                `${describeValue(x.value)} yerine artık =${y.formula} var`,
+              ),
             }),
           );
           continue;
@@ -655,7 +784,10 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
               add({
                 kind: 'references-changed',
                 ...base,
-                detail: 'A referenced row was deleted. Review this reference against the original.',
+                detail: t(
+                  'A referenced row was deleted. Review this reference against the original.',
+                  'Başvurulan bir satır silinmiş. Bu başvuruyu özgün dosyayla karşılaştırın.',
+                ),
               }),
             );
             continue;
@@ -688,9 +820,7 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
         } else if (!sameValue(x, y)) {
           const numeric = typeof x.value === 'number' && typeof y.value === 'number';
           const pct =
-            numeric && x.value !== 0
-              ? ` (${((((y.value as number) - (x.value as number)) / Math.abs(x.value as number)) * 100).toFixed(1)} %)`
-              : '';
+            numeric && x.value !== 0 ? ` (${percentChange(x.value as number, y.value as number)})` : '';
           mark(
             add({
               kind: numeric ? 'input-changed' : 'text-changed',
@@ -705,7 +835,7 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
             add({
               kind: 'format-changed',
               ...base,
-              detail: `${x.format ?? 'General'} → ${y.format ?? 'General'}`,
+              detail: `${x.format ?? t('General', 'Genel')} → ${y.format ?? t('General', 'Genel')}`,
             }),
           );
       }
@@ -723,7 +853,7 @@ export function compareWorkbooks(original: Workbook, edited: Workbook): Comparis
       add({
         kind: 'sheet-removed',
         sheet: sheet.name,
-        detail: `${sheet.cells.size} cell(s), ${[...sheet.cells.values()].filter((c) => c.formula).length} formula(s)`,
+        detail: `${sheet.cells.size} ${t('cell(s)', 'hücre')}, ${[...sheet.cells.values()].filter((c) => c.formula).length} ${t('formula(s)', 'formül')}`,
       });
     }
 

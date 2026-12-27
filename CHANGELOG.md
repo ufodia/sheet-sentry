@@ -2,6 +2,12 @@
 
 All notable changes to Sheet Sentry are documented here. The project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Add a Turkish page at `/tr/` with a Turkish sample budget, findings and exports.
+- Read unquoted sheet and defined names that contain letters such as Ö, ş or é. `Özet!B2` was read as `zet!B2`, which reported a change that had not happened after a row was inserted.
+- Link the app back to the Selimoglu studio and keep one support link, in the footer.
+
 ## 1.0.0 — 2026-11-14
 
 First public release.

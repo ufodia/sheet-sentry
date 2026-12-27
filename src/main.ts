@@ -1,42 +1,67 @@
 import './style.css';
 import {
   compareWorkbooks,
-  TITLE,
+  titleOf,
   type Change,
   type Comparison,
   type Severity,
   type SheetResult,
 } from './core/compare.ts';
+import { language, setLanguage, t } from './core/language.ts';
 import { address, indexToCol, parseAddress } from './core/refs.ts';
 import { csvReport, jsonReport, markdownReport } from './core/report.ts';
 import { LIMITS, readWorkbook, type Cell, type Workbook } from './core/xlsx.ts';
 import { demoWorkbooks } from './demo.ts';
 import { byId, download, h } from './dom.ts';
 
+// Each language has its own page; the page's lang attribute decides every text below.
+setLanguage(document.documentElement.lang === 'tr' ? 'tr' : 'en');
+const LOCALE = language();
+const FILE_HINT = t('.xlsx or .xlsm — or drop it here', '.xlsx veya .xlsm seçin ya da buraya bırakın');
+const DEMO_NAMES =
+  LOCALE === 'tr'
+    ? { original: '3-ceyrek-butcesi.xlsx', edited: '3-ceyrek-butcesi-yapay-zeka.xlsx' }
+    : { original: 'q3-budget.xlsx', edited: 'q3-budget-ai-edit.xlsx' };
+
 const WINDOW_ROWS = 120;
 const MAX_COLS = 40;
 const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 const LABEL: Record<Severity, string> = {
-  critical: 'Critical',
-  high: 'High',
-  medium: 'Medium',
-  low: 'Low',
-  info: 'Info',
+  critical: t('Critical', 'Kritik'),
+  high: t('High', 'Yüksek'),
+  medium: t('Medium', 'Orta'),
+  low: t('Low', 'Düşük'),
+  info: t('Info', 'Bilgi'),
 };
 
 const VERDICT = {
   risky: {
-    title: 'Risky edit',
-    text: 'Critical changes: formulas were hardcoded, ranges shrank or errors appeared. Do not use this workbook before reviewing them.',
+    title: t('Risky edit', 'Riskli düzenleme'),
+    text: t(
+      'Critical changes: formulas were hardcoded, ranges shrank or errors appeared. Do not use this workbook before reviewing them.',
+      'Kritik değişiklikler var: formüllerin yerine sayı yazılmış, aralıklar daralmış ya da hatalar çıkmış. İncelemeden bu çalışma kitabını kullanmayın.',
+    ),
   },
   review: {
-    title: 'Needs review',
-    text: 'Formulas, names or structure changed in ways that deserve a second look.',
+    title: t('Needs review', 'İncelenmeli'),
+    text: t(
+      'Formulas, names or structure changed in ways that deserve a second look.',
+      'Formüller, adlar ya da yapı ikinci bir bakış isteyecek biçimde değişmiş.',
+    ),
   },
-  minor: { title: 'Minor changes', text: 'Values or presentation changed. No formula risks were found.' },
+  minor: {
+    title: t('Minor changes', 'Küçük değişiklikler'),
+    text: t(
+      'Values or presentation changed. No formula risks were found.',
+      'Değerler ya da görünüm değişmiş. Formül riski bulunmadı.',
+    ),
+  },
   clean: {
-    title: 'No meaningful changes',
-    text: 'No review findings within the supported scope. Formulas are not recalculated; this is not a correctness guarantee.',
+    title: t('No meaningful changes', 'Önemli bir değişiklik yok'),
+    text: t(
+      'No review findings within the supported scope. Formulas are not recalculated; this is not a correctness guarantee.',
+      'Desteklenen kapsamda bulgu yok. Formüller yeniden hesaplanmaz, bu sonuç doğruluk garantisi değildir.',
+    ),
   },
 } as const;
 
@@ -72,7 +97,7 @@ function clearSlot(which: 'original' | 'edited') {
   result = null;
   selected = null;
   byId(`slot-${which}`).classList.remove('filled');
-  byId(`name-${which}`).textContent = '.xlsx or .xlsm — or drop it here';
+  byId(`name-${which}`).textContent = FILE_HINT;
   intro.hidden = false;
   workspace.hidden = true;
   workspace.replaceChildren();
@@ -88,8 +113,10 @@ function load(which: 'original' | 'edited', name: string, bytes: Uint8Array) {
     slot.classList.add('filled');
     const sheets = loaded.workbook.sheets;
     const cells = sheets.reduce((n, s) => n + s.cells.size, 0);
-    byId(`name-${which}`).textContent =
-      `${name} · ${sheets.length} sheet${sheets.length === 1 ? '' : 's'} · ${cells.toLocaleString('en')} cells`;
+    byId(`name-${which}`).textContent = t(
+      `${name} · ${sheets.length} sheet${sheets.length === 1 ? '' : 's'} · ${cells.toLocaleString('en')} cells`,
+      `${name} · ${sheets.length} sayfa · ${cells.toLocaleString('tr')} hücre`,
+    );
     if (original && edited) run();
   } catch (error) {
     clearSlot(which);
@@ -102,7 +129,8 @@ async function loadFile(which: 'original' | 'edited', file: File) {
   clearSlot(which);
   introError.hidden = true;
   try {
-    if (file.size > LIMITS.files) throw new Error('The file is larger than 50 MB.');
+    if (file.size > LIMITS.files)
+      throw new Error(t('The file is larger than 50 MB.', 'Dosya 50 MB sınırını aşıyor.'));
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (request === requests[which]) load(which, file.name, bytes);
   } catch (error) {
@@ -164,14 +192,14 @@ window.addEventListener('drop', async (e) => {
 
 byId('demo-button').addEventListener('click', () => {
   reset();
-  const demo = demoWorkbooks();
-  load('original', 'q3-budget.xlsx', demo.original);
-  load('edited', 'q3-budget-ai-edit.xlsx', demo.edited);
+  const demo = demoWorkbooks(LOCALE);
+  load('original', DEMO_NAMES.original, demo.original);
+  load('edited', DEMO_NAMES.edited, demo.edited);
 });
 byId('demo-download').addEventListener('click', () => {
-  const demo = demoWorkbooks();
-  saveBytes('q3-budget.xlsx', demo.original);
-  setTimeout(() => saveBytes('q3-budget-ai-edit.xlsx', demo.edited), 300);
+  const demo = demoWorkbooks(LOCALE);
+  saveBytes(DEMO_NAMES.original, demo.original);
+  setTimeout(() => saveBytes(DEMO_NAMES.edited, demo.edited), 300);
 });
 
 function saveBytes(name: string, bytes: Uint8Array) {
@@ -197,11 +225,12 @@ function formatValue(cell?: Cell | { value?: Cell['value']; format?: string }): 
   const format = cell.format ?? '';
   if (format.includes('%')) {
     const decimals = Math.min(10, /0\.(0+)%/.exec(format)?.[1].length ?? 0);
-    return `${(v * 100).toFixed(decimals)}%`;
+    const percent = (v * 100).toFixed(decimals);
+    return t(`${percent}%`, `%${percent.replace('.', ',')}`);
   }
   return Math.abs(v) >= 1000 || Number.isInteger(v)
-    ? v.toLocaleString('en', { maximumFractionDigits: 2 })
-    : String(+v.toPrecision(10));
+    ? v.toLocaleString(LOCALE, { maximumFractionDigits: 2 })
+    : t(String(+v.toPrecision(10)), String(+v.toPrecision(10)).replace('.', ','));
 }
 
 function render() {
@@ -244,11 +273,15 @@ function render() {
     h(
       'div',
       { class: 'head-actions' },
-      h('button', { class: 'button ghost small', type: 'button', onclick: () => reset() }, 'New comparison'),
+      h(
+        'button',
+        { class: 'button ghost small', type: 'button', onclick: () => reset() },
+        t('New comparison', 'Yeni karşılaştırma'),
+      ),
     ),
   );
 
-  const tabs = h('div', { class: 'sheet-tabs', role: 'tablist', 'aria-label': 'Sheets' });
+  const tabs = h('div', { class: 'sheet-tabs', role: 'tablist', 'aria-label': t('Sheets', 'Sayfalar') });
   r.sheets.forEach((s, i) => {
     const worst = SEVERITIES.find((sev) =>
       r.changes.some((c) => c.sheet === s.name && c.severity === sev && sev !== 'info'),
@@ -284,9 +317,13 @@ function render() {
         },
         s.name,
         s.status !== 'matched'
-          ? h('span', { class: 'tag' }, s.status)
+          ? h(
+              'span',
+              { class: 'tag' },
+              s.status === 'added' ? t('added', 'eklendi') : t('removed', 'silindi'),
+            )
           : s.sheet && s.sheet.state !== 'visible'
-            ? h('span', { class: 'tag' }, 'hidden')
+            ? h('span', { class: 'tag' }, t('hidden', 'gizli'))
             : null,
       ),
     );
@@ -330,12 +367,18 @@ function grid(sheetResult: SheetResult): HTMLElement {
       'div',
       { class: 'grid-empty' },
       sheetResult.status === 'removed'
-        ? 'This sheet was removed in the edited workbook.'
-        : 'This sheet has no cells.',
+        ? t(
+            'This sheet was removed in the edited workbook.',
+            'Bu sayfa düzenlenen çalışma kitabından silinmiş.',
+          )
+        : t('This sheet has no cells.', 'Bu sayfada hücre yok.'),
     );
   const cols = Math.min(Math.max(sheet.cols, 1), MAX_COLS);
   const end = Math.min(sheet.rows, top + WINDOW_ROWS);
-  const table = h('table', { class: 'grid', 'aria-label': `${sheet.name} cells` });
+  const table = h('table', {
+    class: 'grid',
+    'aria-label': t(`${sheet.name} cells`, `${sheet.name} hücreleri`),
+  });
   const headRow = h('tr', {}, h('th', { class: 'corner' }));
   for (let c = 0; c < cols; c++) headRow.append(h('th', { scope: 'col' }, indexToCol(c)));
   table.append(h('thead', {}, headRow));
@@ -387,9 +430,13 @@ function grid(sheetResult: SheetResult): HTMLElement {
                 render();
               },
             },
-            '← Previous rows',
+            t('← Previous rows', '← Önceki satırlar'),
           ),
-          h('span', { class: 'muted' }, `Rows ${top + 1}–${end} of ${sheet.rows}`),
+          h(
+            'span',
+            { class: 'muted' },
+            t(`Rows ${top + 1}–${end} of ${sheet.rows}`, `${sheet.rows} satırdan ${top + 1}–${end} arası`),
+          ),
           h(
             'button',
             {
@@ -401,7 +448,7 @@ function grid(sheetResult: SheetResult): HTMLElement {
                 render();
               },
             },
-            'Next rows →',
+            t('Next rows →', 'Sonraki satırlar →'),
           ),
         )
       : null;
@@ -410,7 +457,10 @@ function grid(sheetResult: SheetResult): HTMLElement {
       ? h(
           'p',
           { class: 'fine' },
-          `Showing columns A–${indexToCol(MAX_COLS - 1)} of ${sheet.cols}. Every column is compared; the list on the right covers all of them.`,
+          t(
+            `Showing columns A–${indexToCol(MAX_COLS - 1)} of ${sheet.cols}. Every column is compared; the list on the right covers all of them.`,
+            `${sheet.cols} sütundan A–${indexToCol(MAX_COLS - 1)} arası gösteriliyor. Bütün sütunlar karşılaştırılır, değişiklik listesi hepsini kapsar.`,
+          ),
         )
       : null;
   return h('div', { class: 'grid-wrap' }, h('div', { class: 'grid-scroll' }, table), nav, note);
@@ -421,7 +471,9 @@ function stateBlock(label: string, s?: { formula?: string; value?: Cell['value']
     'div',
     { class: 'state' },
     h('span', { class: 'state-label' }, label),
-    s ? h('code', {}, s.formula !== undefined ? `=${s.formula}` : '(constant)') : h('code', {}, '(empty)'),
+    s
+      ? h('code', {}, s.formula !== undefined ? `=${s.formula}` : t('(constant)', '(sabit)'))
+      : h('code', {}, t('(empty)', '(boş)')),
     s ? h('strong', {}, formatValue(s) || '—') : null,
   );
 }
@@ -434,7 +486,10 @@ function inspector(): HTMLElement {
       h(
         'p',
         { class: 'muted' },
-        'Select a highlighted cell or a change on the right to see the before and after.',
+        t(
+          'Select a highlighted cell or a change on the right to see the before and after.',
+          'Öncesini ve sonrasını görmek için işaretli bir hücreyi ya da listeden bir değişikliği seçin.',
+        ),
       ),
     );
   const c = selected;
@@ -445,11 +500,11 @@ function inspector(): HTMLElement {
       'header',
       {},
       h('span', { class: `pill sev-${c.severity}` }, LABEL[c.severity]),
-      h('h2', {}, TITLE[c.kind]),
+      h('h2', {}, titleOf(c.kind)),
       h(
         'span',
         { class: 'where' },
-        `${c.sheet}${c.cell ? '!' + c.cell : ''}${c.originalCell && c.originalCell !== c.cell ? ` (was ${c.originalCell})` : ''}`,
+        `${c.sheet}${c.cell ? '!' + c.cell : ''}${c.originalCell && c.originalCell !== c.cell ? ` (${t('was', 'önceden')} ${c.originalCell})` : ''}`,
       ),
     ),
     c.before || c.after
@@ -457,23 +512,28 @@ function inspector(): HTMLElement {
           'div',
           { class: 'states' },
           stateBlock(
-            c.originalCell && c.originalCell !== c.cell ? `Before · ${c.originalCell}` : 'Before',
+            c.originalCell && c.originalCell !== c.cell
+              ? `${t('Before', 'Önce')} · ${c.originalCell}`
+              : t('Before', 'Önce'),
             c.before,
           ),
           h('span', { class: 'arrow', 'aria-hidden': 'true' }, '→'),
-          stateBlock('After', c.after),
+          stateBlock(t('After', 'Sonra'), c.after),
         )
       : null,
     c.expected
       ? h(
           'p',
           { class: 'expected' },
-          h('span', {}, 'Expected after the row changes'),
+          h('span', {}, t('Expected after the row changes', 'Satır değişikliklerinden sonra beklenen')),
           h('code', {}, `=${c.expected}`),
           h(
             'span',
             { class: 'muted' },
-            'This formula follows the inferred row insertions. Check the row alignment before accepting the finding.',
+            t(
+              'This formula follows the inferred row insertions. Check the row alignment before accepting the finding.',
+              'Bu formül, tahmin edilen satır eklemelerine göre yazıldı. Bulguyu kabul etmeden önce satırların doğru eşleştiğine bakın.',
+            ),
           ),
         )
       : null,
@@ -507,7 +567,7 @@ function findingsPanel(r: Comparison): HTMLElement {
         h(
           'span',
           { class: 'change-body' },
-          h('strong', {}, TITLE[c.kind]),
+          h('strong', {}, titleOf(c.kind)),
           h('span', { class: 'where' }, `${c.sheet}${c.cell ? '!' + c.cell : ''}`),
           h('span', { class: 'detail' }, c.notes[0] ?? c.detail),
         ),
@@ -525,23 +585,40 @@ function findingsPanel(r: Comparison): HTMLElement {
     h(
       'div',
       { class: 'findings-head' },
-      h('h3', {}, filter === 'all' ? 'Changes to review' : `${LABEL[filter]} changes`),
-      h('label', { class: 'check' }, toggle, 'Show recalculated results'),
+      h(
+        'h3',
+        {},
+        filter === 'all'
+          ? t('Changes to review', 'İncelenecek değişiklikler')
+          : t(`${LABEL[filter]} changes`, `Önem: ${LABEL[filter]}`),
+      ),
+      h(
+        'label',
+        { class: 'check' },
+        toggle,
+        t('Show recalculated results', 'Yeniden hesaplanan sonuçları göster'),
+      ),
     ),
     list.length
       ? h('ol', { class: 'changes' }, ...items)
-      : h('p', { class: 'muted' }, 'No changes in this view.'),
+      : h('p', { class: 'muted' }, t('No changes in this view.', 'Bu görünümde değişiklik yok.')),
     list.length > 400
       ? h(
           'p',
           { class: 'fine' },
-          `Showing the first 400 of ${list.length.toLocaleString('en')} matching findings. Export CSV or JSON for the complete list.`,
+          t(
+            `Showing the first 400 of ${list.length.toLocaleString('en')} matching findings. Export CSV or JSON for the complete list.`,
+            `${list.length.toLocaleString('tr')} bulgunun ilk 400’ü gösteriliyor. Tam liste için CSV ya da JSON indirin.`,
+          ),
         )
       : null,
     h(
       'p',
       { class: 'fine' },
-      `${r.compared.cells.toLocaleString('en')} cells and ${r.compared.formulas.toLocaleString('en')} formulas compared.`,
+      t(
+        `${r.compared.cells.toLocaleString('en')} cells and ${r.compared.formulas.toLocaleString('en')} formulas compared.`,
+        `${r.compared.cells.toLocaleString('tr')} hücre ve ${r.compared.formulas.toLocaleString('tr')} formül karşılaştırıldı.`,
+      ),
     ),
   );
 }
@@ -551,7 +628,7 @@ function exportsPanel(r: Comparison): HTMLElement {
   return h(
     'section',
     { class: 'exports' },
-    h('h3', {}, 'Export'),
+    h('h3', {}, t('Export', 'Dışa aktar')),
     h(
       'button',
       {
@@ -559,7 +636,7 @@ function exportsPanel(r: Comparison): HTMLElement {
         type: 'button',
         onclick: () => download('sheet-sentry-review.md', markdownReport(r, files), 'text/markdown'),
       },
-      'Review summary (Markdown)',
+      t('Review summary (Markdown)', 'İnceleme özeti (Markdown)'),
     ),
     h(
       'button',
@@ -568,7 +645,7 @@ function exportsPanel(r: Comparison): HTMLElement {
         type: 'button',
         onclick: () => download('sheet-sentry-changes.csv', csvReport(r), 'text/csv'),
       },
-      'All changes (CSV)',
+      t('All changes (CSV)', 'Bütün değişiklikler (CSV)'),
     ),
     h(
       'button',
@@ -577,7 +654,7 @@ function exportsPanel(r: Comparison): HTMLElement {
         type: 'button',
         onclick: () => download('sheet-sentry-report.json', jsonReport(r, files)),
       },
-      'Full report (JSON)',
+      t('Full report (JSON)', 'Tam rapor (JSON)'),
     ),
   );
 }
@@ -596,7 +673,7 @@ function reset() {
   top = 0;
   for (const which of ['original', 'edited']) {
     byId(`slot-${which}`).classList.remove('filled');
-    byId(`name-${which}`).textContent = '.xlsx or .xlsm — or drop it here';
+    byId(`name-${which}`).textContent = FILE_HINT;
   }
   workspace.hidden = true;
   workspace.replaceChildren();

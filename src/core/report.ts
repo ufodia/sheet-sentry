@@ -1,4 +1,5 @@
-import { TITLE, type CellState, type Comparison } from './compare.ts';
+import { titleOf, type CellState, type Comparison } from './compare.ts';
+import { t } from './language.ts';
 
 export const TOOL = { name: 'Sheet Sentry', version: '1.0.0', url: 'https://github.com/ufodia/sheet-sentry' };
 
@@ -28,7 +29,7 @@ export function jsonReport(
         changes: result.changes.map((c) => ({
           severity: c.severity,
           kind: c.kind,
-          title: TITLE[c.kind],
+          title: titleOf(c.kind),
           sheet: c.sheet,
           cell: c.cell ?? null,
           originalCell: c.originalCell ?? null,
@@ -67,12 +68,28 @@ export function csvReport(result: Comparison): string {
   return rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
 }
 
-const VERDICT = {
-  risky: 'Risky — critical changes need review before this workbook is used',
-  review: 'Review — formulas or structure changed in ways that need a second look',
-  minor: 'Minor — values or presentation changed; no formula risks found',
-  clean: 'Clean — no review findings within the supported comparison scope',
-};
+const verdictText = (verdict: Comparison['verdict']) =>
+  ({
+    risky: t(
+      'Risky — critical changes need review before this workbook is used',
+      'Riskli: kritik değişiklikler incelenmeden bu çalışma kitabını kullanmayın',
+    ),
+    review: t(
+      'Review — formulas or structure changed in ways that need a second look',
+      'İncelenmeli: formüller ya da yapı ikinci bir bakış isteyecek biçimde değişmiş',
+    ),
+    minor: t(
+      'Minor — values or presentation changed; no formula risks found',
+      'Küçük değişiklik: değerler ya da görünüm değişmiş, formül riski bulunmadı',
+    ),
+    clean: t(
+      'Clean — no review findings within the supported comparison scope',
+      'Temiz: desteklenen karşılaştırma kapsamında bulgu yok',
+    ),
+  })[verdict];
+
+const severityText = (severity: Comparison['changes'][number]['severity']) =>
+  t(severity, { critical: 'kritik', high: 'yüksek', medium: 'orta', low: 'düşük', info: 'bilgi' }[severity]);
 
 export function markdownReport(
   result: Comparison,
@@ -88,33 +105,42 @@ export function markdownReport(
       .replace(/([|*\[\]`_])/g, '\\$1')
       .replace(/[\r\n]+/g, ' ');
   const lines = [
-    '# Sheet Sentry review',
+    t('# Sheet Sentry review', '# Sheet Sentry incelemesi'),
     '',
     `**${esc(files.original)}** → **${esc(files.edited)}** · ${now.toISOString().slice(0, 10)}`,
     '',
-    `**Verdict:** ${VERDICT[result.verdict]}`,
+    `**${t('Verdict', 'Sonuç')}:** ${verdictText(result.verdict)}`,
     '',
-    `| Critical | High | Medium | Low | Info |`,
+    t('| Critical | High | Medium | Low | Info |', '| Kritik | Yüksek | Orta | Düşük | Bilgi |'),
     `| ---: | ---: | ---: | ---: | ---: |`,
     `| ${result.counts.critical} | ${result.counts.high} | ${result.counts.medium} | ${result.counts.low} | ${result.counts.info} |`,
     '',
-    `${result.compared.cells} cells and ${result.compared.formulas} formulas compared.`,
-    'Review aid only: formulas are not recalculated and unsupported workbook features are not audited.',
+    t(
+      `${result.compared.cells} cells and ${result.compared.formulas} formulas compared.`,
+      `${result.compared.cells} hücre ve ${result.compared.formulas} formül karşılaştırıldı.`,
+    ),
+    t(
+      'Review aid only: formulas are not recalculated and unsupported workbook features are not audited.',
+      'Yalnızca inceleme yardımcısıdır: formüller yeniden hesaplanmaz, desteklenmeyen özellikler denetlenmez.',
+    ),
     '',
-    '## Changes to review',
+    t('## Changes to review', '## İncelenecek değişiklikler'),
     '',
-    '| Severity | Where | What | Detail |',
+    t('| Severity | Where | What | Detail |', '| Önem | Yer | Değişiklik | Ayrıntı |'),
     '| --- | --- | --- | --- |',
   ];
   for (const c of result.changes.filter((x) => x.severity !== 'info'))
     lines.push(
-      `| ${c.severity} | ${esc(c.sheet)}${c.cell ? '!' + c.cell : ''} | ${TITLE[c.kind]} | ${esc(c.notes.join('; ') || c.detail)} |`,
+      `| ${severityText(c.severity)} | ${esc(c.sheet)}${c.cell ? '!' + c.cell : ''} | ${titleOf(c.kind)} | ${esc(c.notes.join('; ') || c.detail)} |`,
     );
   const info = result.changes.filter((x) => x.severity === 'info').length;
   if (info)
     lines.push(
       '',
-      `${info} recalculated result(s) and inserted-row notes are listed in the JSON and CSV exports.`,
+      t(
+        `${info} recalculated result(s) and inserted-row notes are listed in the JSON and CSV exports.`,
+        `Yeniden hesaplanan sonuçlar ve eklenen satır notları (${info}) JSON ve CSV dosyalarında listelenir.`,
+      ),
     );
   lines.push('');
   return lines.join('\n');

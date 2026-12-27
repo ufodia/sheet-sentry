@@ -64,45 +64,70 @@ function robotsMeta(html) {
     .join(',');
 }
 
+/** Built pages. The Turkish page is optional; English is the default for every other language. */
+const PAGES = [
+  { file: 'index.html', route: '', language: 'en' },
+  { file: 'tr/index.html', route: 'tr/', language: 'tr' },
+];
+
 /** Prepare only a built dist directory. Preserve explicit source robots policies. */
 export async function prepareHosting(directory, env = {}) {
   const isProduction = env.VERCEL_ENV === 'production';
   const origin = isProduction ? productionOrigin(env.VERCEL_PROJECT_PRODUCTION_URL) : null;
-  const indexPath = path.join(directory, 'index.html');
-  let html = removeGeneratedBlock(await readFile(indexPath, 'utf8'));
-  if (!/<\/head\s*>/i.test(html)) throw new Error('Built index.html has no closing head element.');
-  if (/<link\b[^>]*\brel\s*=\s*(["'])canonical\1/i.test(html))
-    throw new Error(
-      'Source already declares a canonical URL; review it before automated hosting preparation.',
-    );
-  const existingMeta = robotsMeta(html);
+  const pages = [];
+  // Check every page before the first write, so a rejected build is left as it was.
+  for (const page of PAGES) {
+    const source = page.route
+      ? await optionalRead(path.join(directory, page.file))
+      : await readFile(path.join(directory, page.file), 'utf8');
+    if (source === null) continue;
+    const html = removeGeneratedBlock(source);
+    if (!/<\/head\s*>/i.test(html)) throw new Error(`Built ${page.file} has no closing head element.`);
+    if (/<link\b[^>]*\brel\s*=\s*(["'])canonical\1/i.test(html))
+      throw new Error(
+        'Source already declares a canonical URL; review it before automated hosting preparation.',
+      );
+    pages.push({
+      ...page,
+      html,
+      blocked: /\b(noindex|none)\b/i.test(robotsMeta(html)),
+      url: origin && `${origin}/${page.route}`,
+    });
+  }
   const robotsPath = path.join(directory, 'robots.txt');
   const oldRobots = await optionalRead(robotsPath);
   const customRobots = oldRobots !== null && !oldRobots.startsWith(ROBOTS_MARKER);
-  const blockedByMeta = /\b(noindex|none)\b/i.test(existingMeta);
   const sitemapPath = path.join(directory, 'sitemap.xml');
   const oldSitemap = await optionalRead(sitemapPath);
   if (oldSitemap !== null && !oldSitemap.includes(SITEMAP_MARKER))
     throw new Error('Custom sitemap.xml found; review it before automated hosting preparation.');
   // A custom robots file needs a deliberate, separately reviewed indexing policy.
-  const indexable = isProduction && !blockedByMeta && !customRobots;
-  const canonical = origin ? origin + '/' : null;
-  const tags = [];
-  if (canonical) {
-    const escaped = escapeAttribute(canonical);
-    tags.push(`<link rel="canonical" href="${escaped}">`, `<meta property="og:url" content="${escaped}">`);
+  const indexable = isProduction && !pages[0].blocked && !customRobots;
+  const canonical = pages[0].url;
+  for (const page of pages) {
+    const tags = [];
+    if (page.url) {
+      const escaped = escapeAttribute(page.url);
+      tags.push(`<link rel="canonical" href="${escaped}">`, `<meta property="og:url" content="${escaped}">`);
+      if (pages.length > 1)
+        for (const [language, url] of [
+          ...pages.map((other) => [other.language, other.url]),
+          ['x-default', canonical],
+        ])
+          tags.push(`<link rel="alternate" hreflang="${language}" href="${escapeAttribute(url)}">`);
+    }
+    if (!isProduction) tags.push('<meta name="robots" content="noindex,nofollow">');
+    // Production keeps any explicit source robots meta directive untouched.
+    const generated = `${START}\n${tags.join('\n')}\n${END}`;
+    let html = page.html.replace(/<\/head\s*>/i, `${generated}\n</head>`);
+    // Social previews need an absolute image URL; a root-relative source path is resolved against production only.
+    if (origin)
+      html = html.replace(
+        /(<meta\b[^>]*\bproperty\s*=\s*(["'])og:image\2[^>]*\bcontent\s*=\s*(["']))\/(?!\/)([^"']*)\3/gi,
+        (_m, prefix, _q, quote, file) => `${prefix}${escapeAttribute(origin)}/${file}${quote}`,
+      );
+    await writeFile(path.join(directory, page.file), html, 'utf8');
   }
-  if (!isProduction) tags.push('<meta name="robots" content="noindex,nofollow">');
-  // Production keeps any explicit source robots meta directive untouched.
-  const generated = `${START}\n${tags.join('\n')}\n${END}`;
-  html = html.replace(/<\/head\s*>/i, `${generated}\n</head>`);
-  // Social previews need an absolute image URL; a root-relative source path is resolved against production only.
-  if (origin)
-    html = html.replace(
-      /(<meta\b[^>]*\bproperty\s*=\s*(["'])og:image\2[^>]*\bcontent\s*=\s*(["']))\/(?!\/)([^"']*)\3/gi,
-      (_m, prefix, _q, quote, file) => `${prefix}${escapeAttribute(origin)}/${file}${quote}`,
-    );
-  await writeFile(indexPath, html, 'utf8');
   if (!customRobots) {
     const policy = !isProduction ? 'User-agent: *\nDisallow: /\n' : 'User-agent: *\nAllow: /\n';
     await writeFile(
@@ -113,9 +138,12 @@ export async function prepareHosting(directory, env = {}) {
   }
 
   if (indexable) {
+    const urls = pages
+      .filter((page) => !page.blocked)
+      .map((page) => `<url><loc>${escapeAttribute(page.url)}</loc></url>`);
     await writeFile(
       sitemapPath,
-      `<?xml version="1.0" encoding="UTF-8"?>\n${SITEMAP_MARKER}\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${escapeAttribute(canonical)}</loc></url></urlset>\n`,
+      `<?xml version="1.0" encoding="UTF-8"?>\n${SITEMAP_MARKER}\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join('')}</urlset>\n`,
       'utf8',
     );
   } else if (oldSitemap !== null) {

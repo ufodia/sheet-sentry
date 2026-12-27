@@ -284,3 +284,25 @@ test('phone layout has no horizontal scroll', async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   await expect(page.locator('.inspector')).toBeVisible();
 });
+
+test('the Turkish page reviews the Turkish budget with the same findings', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Türkçe' }).click();
+  await expect(page).toHaveURL(/\/tr\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  await page.getByRole('button', { name: 'Örnek bütçeyi inceleyin' }).click();
+  await expect(page.locator('.verdict-bar h1')).toHaveText('Riskli düzenleme');
+  await expect(count(page, 'Kritik')).toHaveText('3');
+  await expect(count(page, 'Yüksek')).toHaveText('3');
+  await expect(count(page, 'Orta')).toHaveText('3');
+  await expect(page.locator('.grid td.selected')).toHaveText('44.100');
+  await page.locator('.change', { hasText: 'Formülün yerine kendi sonucu yazılmış' }).click();
+  await expect(page.locator('.inspector .where')).toHaveText('Özet!B3');
+  await expect(page.locator('.grid td.selected')).toHaveText('167.400');
+  await expect(page.locator('#workspace')).not.toContainText(/\b(the|was|changed|formula|cells)\b/i);
+  await page.setViewportSize({ width: 320, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+  expect(errors).toEqual([]);
+});

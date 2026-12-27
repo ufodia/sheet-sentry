@@ -118,11 +118,6 @@ code {
   color: var(--text);
   background: rgba(255, 255, 255, 0.05);
 }
-.topnav .coffee {
-  color: #1d1300;
-  background: #ffdd00;
-  font-weight: 650;
-}
 
 main {
   max-width: 1400px;
@@ -886,7 +881,7 @@ h3 {
   .topbar {
     padding: 14px 16px;
   }
-  .topnav a:not(.coffee) {
+  .topnav a:not(:last-child) {
     display: none;
   }
   main {
@@ -923,5 +918,60 @@ h3 {
   * {
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* The studio bar shared by every Selimoglu demo. It is plain HTML and makes no extra request. */
+.foundry-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+  padding: 0 clamp(16px, 3vw, 48px);
+  background: #0b0b0b;
+  color: #f4efe4;
+  color-scheme: dark;
+  font:
+    500 14px/1.3 ui-sans-serif,
+    system-ui,
+    'Segoe UI',
+    sans-serif;
+  letter-spacing: 0;
+}
+.foundry-bar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}
+.foundry-bar a.foundry-name {
+  display: inline-flex;
+  font:
+    400 20px/1 Georgia,
+    'Times New Roman',
+    serif;
+  letter-spacing: -0.03em;
+}
+.foundry-bar a:hover {
+  color: #edc184;
+}
+.foundry-bar a:focus-visible {
+  outline: 3px solid #edc184;
+  outline-offset: -3px;
+}
+.foundry-bar svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: #edc184;
+}
+@media print {
+  .foundry-bar {
+    display: none;
   }
 }

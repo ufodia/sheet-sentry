@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { prepareHosting, productionOrigin } from '../scripts/prepare-hosting.mjs';
@@ -44,6 +44,30 @@ describe('production-aware static hosting', () => {
     expect(sitemap).toContain('<loc>https://tools.example/</loc>');
     expect(sitemap).not.toContain('lastmod');
     expect(await content(dir, 'robots.txt')).toContain('Sitemap: https://tools.example/sitemap.xml');
+  });
+  it('links the English and Turkish pages and lists both in the sitemap', async () => {
+    const dir = await fixture();
+    await mkdir(path.join(dir, 'tr'));
+    await writeFile(
+      path.join(dir, 'tr/index.html'),
+      '<!doctype html><html lang="tr"><head><title>Ö</title></head><body></body></html>',
+    );
+    await prepareHosting(dir, production);
+    expect(await content(dir, 'tr/index.html')).toContain('rel="canonical" href="https://tools.example/tr/"');
+    for (const file of ['index.html', 'tr/index.html']) {
+      const html = await content(dir, file);
+      expect(html.match(/rel="canonical"/g)).toHaveLength(1);
+      expect(html).toContain('hreflang="en" href="https://tools.example/"');
+      expect(html).toContain('hreflang="tr" href="https://tools.example/tr/"');
+      expect(html).toContain('hreflang="x-default" href="https://tools.example/"');
+    }
+    expect((await content(dir, 'sitemap.xml')).match(/<loc>[^<]+/g)).toEqual([
+      '<loc>https://tools.example/',
+      '<loc>https://tools.example/tr/',
+    ]);
+    await prepareHosting(dir, {});
+    expect(await content(dir, 'tr/index.html')).toContain('noindex,nofollow');
+    expect(await content(dir, 'tr/index.html')).not.toContain('hreflang');
   });
   it('does not publish production metadata or a sitemap from a preview', async () => {
     const dir = await fixture();

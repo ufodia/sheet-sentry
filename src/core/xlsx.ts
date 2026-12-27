@@ -1,4 +1,5 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { t } from './language.ts';
 import { address, parseAddress, shiftFormula } from './refs.ts';
 
 /** A cell as stored in the file: the formula (if any) and the cached value Excel last calculated. */
@@ -109,12 +110,16 @@ function resolvePath(base: string, target: string): string {
 
 /** Read an .xlsx or .xlsm workbook. Only the parts needed for comparison are decompressed. */
 export function readWorkbook(bytes: Uint8Array): Workbook {
-  if (bytes.length > LIMITS.files) throw new WorkbookError('The file is larger than 50 MB.');
+  if (bytes.length > LIMITS.files)
+    throw new WorkbookError(t('The file is larger than 50 MB.', 'Dosya 50 MB sınırını aşıyor.'));
   if (!(bytes[0] === 0x50 && bytes[1] === 0x4b)) {
     throw new WorkbookError(
       bytes[0] === 0xd0 && bytes[1] === 0xcf
-        ? 'This is a legacy .xls file or a password-protected workbook. Save an unprotected copy as .xlsx first.'
-        : 'This is not an .xlsx workbook.',
+        ? t(
+            'This is a legacy .xls file or a password-protected workbook. Save an unprotected copy as .xlsx first.',
+            'Bu eski bir .xls dosyası ya da parolalı bir çalışma kitabı. Önce parolasız bir kopyasını .xlsx olarak kaydedin.',
+          )
+        : t('This is not an .xlsx workbook.', 'Bu bir .xlsx çalışma kitabı değil.'),
     );
   }
   let total = 0;
@@ -130,23 +135,40 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
           );
         if (!wanted) return false;
         total += file.originalSize;
-        if (total > LIMITS.xml) throw new WorkbookError('The workbook expands to more than 300 MB of XML.');
+        if (total > LIMITS.xml)
+          throw new WorkbookError(
+            t(
+              'The workbook expands to more than 300 MB of XML.',
+              'Çalışma kitabı açılınca 300 MB XML sınırını aşıyor.',
+            ),
+          );
         return true;
       },
     });
   } catch (error) {
     if (error instanceof WorkbookError) throw error;
-    throw new WorkbookError('The workbook could not be unzipped.');
+    throw new WorkbookError(t('The workbook could not be unzipped.', 'Çalışma kitabı açılamadı.'));
   }
   names = names.map((n) => n.replace(/\\/g, '/'));
   const text = (path: string) => {
     const xml = files[path] ? strFromU8(files[path]) : '';
     if (/<!DOCTYPE|<!ENTITY/i.test(xml))
-      throw new WorkbookError('XML document types and entity declarations are not supported.');
+      throw new WorkbookError(
+        t(
+          'XML document types and entity declarations are not supported.',
+          'XML belge türü ve varlık bildirimleri desteklenmiyor.',
+        ),
+      );
     return xml;
   };
   const workbookXml = text('xl/workbook.xml');
-  if (!workbookXml) throw new WorkbookError('The file has no workbook part; it may not be a spreadsheet.');
+  if (!workbookXml)
+    throw new WorkbookError(
+      t(
+        'The file has no workbook part; it may not be a spreadsheet.',
+        'Dosyada çalışma kitabı bölümü yok, bir tablo dosyası olmayabilir.',
+      ),
+    );
 
   // Shared strings: plain or rich text runs.
   const shared: string[] = [];
@@ -192,7 +214,12 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
   for (const m of workbookXml.matchAll(/<sheet\s[^>]*>/g)) {
     const a = attrs(m[0]);
     if (!a.name || sheets.some((sheet) => sheet.name.toLowerCase() === a.name.toLowerCase()))
-      throw new WorkbookError('The workbook contains a missing or duplicate sheet name.');
+      throw new WorkbookError(
+        t(
+          'The workbook contains a missing or duplicate sheet name.',
+          'Çalışma kitabında eksik ya da yinelenen bir sayfa adı var.',
+        ),
+      );
     const relationship = rels.get(a['r:id']);
     const xml = relationship ? text(relationship.path) : '';
     const sheet: Sheet = {
@@ -208,7 +235,12 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
       continue;
     }
     if (!xml || !/<worksheet(?:\s|>)/.test(xml))
-      throw new WorkbookError(`The worksheet part for "${a.name}" is missing or unsupported.`);
+      throw new WorkbookError(
+        t(
+          `The worksheet part for "${a.name}" is missing or unsupported.`,
+          `"${a.name}" sayfasının içeriği eksik ya da desteklenmiyor.`,
+        ),
+      );
     const sharedFormulas = new Map<string, { formula: string; row: number; col: number }>();
     const sharedFollowers: { ref: string; id: string; row: number; col: number }[] = [];
     for (const row of xml.matchAll(/<row\s([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
@@ -216,14 +248,25 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
       if (ra.hidden === '1' || ra.hidden === 'true') {
         const r = Number(ra.r) - 1;
         if (!Number.isSafeInteger(r) || r < 0 || r >= 1_048_576)
-          throw new WorkbookError(`Invalid hidden-row address in "${a.name}".`);
+          throw new WorkbookError(
+            t(
+              `Invalid hidden-row address in "${a.name}".`,
+              `"${a.name}" sayfasında geçersiz gizli satır adresi var.`,
+            ),
+          );
         sheet.hiddenRows.add(r);
         sheet.rows = Math.max(sheet.rows, r + 1);
       }
       if (!row[2]) continue;
       for (const c of row[2].matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
         const ca = attrs(`<c ${c[1]}>`);
-        if (!ca.r) throw new WorkbookError(`A cell in "${a.name}" has no address.`);
+        if (!ca.r)
+          throw new WorkbookError(
+            t(
+              `A cell in "${a.name}" has no address.`,
+              `"${a.name}" sayfasında adresi olmayan bir hücre var.`,
+            ),
+          );
         let col: number;
         let r: number;
         try {
@@ -232,7 +275,10 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
           throw new WorkbookError((error as Error).message);
         }
         const ref = address(col, r);
-        if (sheet.cells.has(ref)) throw new WorkbookError(`Duplicate cell ${a.name}!${ref}.`);
+        if (sheet.cells.has(ref))
+          throw new WorkbookError(
+            t(`Duplicate cell ${a.name}!${ref}.`, `Hücre iki kez tanımlanmış: ${a.name}!${ref}.`),
+          );
         const body = c[2] ?? '';
         const fTag = /<f(\s[^>]*)?(?:\/>|>([\s\S]*?)<\/f>)/.exec(body);
         let formula: string | undefined;
@@ -242,7 +288,12 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
           if (fa.t === 'shared' && fa.si !== undefined) {
             if (ftext) {
               if (sharedFormulas.has(fa.si))
-                throw new WorkbookError(`Duplicate shared-formula definition in "${a.name}".`);
+                throw new WorkbookError(
+                  t(
+                    `Duplicate shared-formula definition in "${a.name}".`,
+                    `"${a.name}" sayfasında ortak formül iki kez tanımlanmış.`,
+                  ),
+                );
               sharedFormulas.set(fa.si, { formula: ftext, row: r, col });
               formula = ftext;
             } else {
@@ -251,7 +302,13 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
               formula = '';
             }
           } else if (ftext) formula = ftext;
-          else throw new WorkbookError(`An unsupported empty formula was found at ${a.name}!${ref}.`);
+          else
+            throw new WorkbookError(
+              t(
+                `An unsupported empty formula was found at ${a.name}!${ref}.`,
+                `${a.name}!${ref} hücresinde desteklenmeyen boş bir formül var.`,
+              ),
+            );
         }
         const raw = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1];
         const inline = /<is>([\s\S]*?)<\/is>/.exec(body)?.[1];
@@ -264,7 +321,12 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
         } else if (ca.t === 's' && raw !== undefined) {
           const index = Number(raw);
           if (!raw.trim() || !Number.isInteger(index) || index < 0 || index >= shared.length)
-            throw new WorkbookError(`Invalid shared-string index at ${a.name}!${ref}.`);
+            throw new WorkbookError(
+              t(
+                `Invalid shared-string index at ${a.name}!${ref}.`,
+                `${a.name}!${ref} hücresinde geçersiz metin dizini var.`,
+              ),
+            );
           value = shared[index];
           type = 's';
         } else if (ca.t === 'inlineStr' && inline !== undefined) {
@@ -277,24 +339,50 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
           type = 's';
         } else if (ca.t === 'b' && raw !== undefined) {
           if (raw.trim() !== '0' && raw.trim() !== '1')
-            throw new WorkbookError(`Invalid boolean value at ${a.name}!${ref}.`);
+            throw new WorkbookError(
+              t(
+                `Invalid boolean value at ${a.name}!${ref}.`,
+                `${a.name}!${ref} hücresinde geçersiz mantıksal değer var.`,
+              ),
+            );
           value = raw.trim() === '1';
           type = 'b';
         } else if (ca.t === 'e' && raw !== undefined) {
-          if (!raw.trim()) throw new WorkbookError(`Invalid error value at ${a.name}!${ref}.`);
+          if (!raw.trim())
+            throw new WorkbookError(
+              t(
+                `Invalid error value at ${a.name}!${ref}.`,
+                `${a.name}!${ref} hücresinde geçersiz hata değeri var.`,
+              ),
+            );
           value = decodeXml(raw);
           type = 'e';
         } else if (raw !== undefined) {
           value = Number(raw);
           if (!raw.trim() || !Number.isFinite(value))
-            throw new WorkbookError(`Invalid numeric value at ${a.name}!${ref}.`);
+            throw new WorkbookError(
+              t(
+                `Invalid numeric value at ${a.name}!${ref}.`,
+                `${a.name}!${ref} hücresinde geçersiz sayı var.`,
+              ),
+            );
         }
         if (formula === undefined && value === undefined) continue; // styled but empty
         if (++cellCount > LIMITS.cells)
-          throw new WorkbookError('The workbook has more than 3 million cells.');
+          throw new WorkbookError(
+            t(
+              'The workbook has more than 3 million cells.',
+              'Çalışma kitabında 3 milyondan fazla hücre var.',
+            ),
+          );
         const style = ca.s === undefined ? 0 : Number(ca.s);
         if (!Number.isInteger(style) || style < 0 || (style > 0 && styleFormats[style] === undefined))
-          throw new WorkbookError(`Invalid number-format style at ${a.name}!${ref}.`);
+          throw new WorkbookError(
+            t(
+              `Invalid number-format style at ${a.name}!${ref}.`,
+              `${a.name}!${ref} hücresinde geçersiz sayı biçimi var.`,
+            ),
+          );
         const format = styleFormats[style];
         sheet.cells.set(ref, {
           formula,
@@ -309,7 +397,12 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
     for (const follower of sharedFollowers) {
       const master = sharedFormulas.get(follower.id);
       if (!master)
-        throw new WorkbookError(`The shared formula at ${a.name}!${follower.ref} has no definition.`);
+        throw new WorkbookError(
+          t(
+            `The shared formula at ${a.name}!${follower.ref} has no definition.`,
+            `${a.name}!${follower.ref} hücresindeki ortak formülün tanımı yok.`,
+          ),
+        );
       sheet.cells.get(follower.ref)!.formula = shiftFormula(
         master.formula,
         follower.row - master.row,
@@ -318,10 +411,16 @@ export function readWorkbook(bytes: Uint8Array): Workbook {
     }
     rowSlots += sheet.rows;
     if (rowSlots > LIMITS.rowSlots)
-      throw new WorkbookError('The combined worksheet row spans exceed 1.5 million rows.');
+      throw new WorkbookError(
+        t(
+          'The combined worksheet row spans exceed 1.5 million rows.',
+          'Sayfalardaki toplam satır sayısı 1,5 milyonu aşıyor.',
+        ),
+      );
     sheets.push(sheet);
   }
-  if (!sheets.length) throw new WorkbookError('The workbook has no sheets.');
+  if (!sheets.length)
+    throw new WorkbookError(t('The workbook has no sheets.', 'Çalışma kitabında sayfa yok.'));
   return {
     sheets,
     names: definedNames,

@@ -7,5 +7,6 @@ export default defineConfig({
     // Keeps the production bundle free of fetch-based preload helpers so the
     // Content-Security-Policy in vercel.json can stay strict.
     modulePreload: { polyfill: false },
+    rolldownOptions: { input: ['index.html', 'tr/index.html'] },
   },
 });
