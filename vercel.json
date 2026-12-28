@@ -4,6 +4,19 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/((?!google6beb3f6bb777667e\\.html).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "sheet-sentry.vercel.app"
+        }
+      ],
+      "destination": "https://sheet-sentry.selimoglu.org/$1",
+      "permanent": true
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

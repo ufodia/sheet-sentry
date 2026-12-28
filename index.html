@@ -3,22 +3,70 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sheet Sentry — Review every formula an AI touched in your workbook</title>
+    <title>Sheet Sentry: See Which Excel Formulas an AI Changed</title>
     <meta
       name="description"
-      content="Compare an original .xlsx with its AI-edited version: hardcoded formulas, shrunken ranges, hidden errors, changed constants, hidden rows and sheets. Runs in your browser."
+      content="Compare an Excel workbook with the version an AI edited. See changed formulas, short ranges, pasted results and hidden rows. Free, runs in your browser."
     />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Selimoglu Idea Foundry" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="Sheet Sentry: See Which Excel Formulas an AI Changed" />
+    <meta
+      property="og:description"
+      content="Compare an Excel workbook with the version an AI edited. See changed formulas, short ranges, pasted results and hidden rows. Free, runs in your browser."
+    />
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Sheet Sentry: the tool with its example open" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://sheet-sentry.selimoglu.org/#site",
+            "name": "Sheet Sentry",
+            "url": "https://sheet-sentry.selimoglu.org/",
+            "publisher": { "@id": "https://selimoglu.org/#atelier" }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://selimoglu.org/sheet-sentry/#app",
+            "name": "Sheet Sentry",
+            "url": "https://sheet-sentry.selimoglu.org/",
+            "description": "Sheet Sentry is a free, open-source browser tool that compares two versions of an Excel workbook. It lists changed formulas, ranges that stop too early, results pasted over formulas and hidden rows, with the most serious first.",
+            "inLanguage": "en",
+            "applicationCategory": "BusinessApplication",
+            "operatingSystem": "Any, in a web browser",
+            "browserRequirements": "JavaScript",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "license": "https://github.com/ufodia/sheet-sentry/blob/main/LICENSE",
+            "screenshot": "https://selimoglu.org/assets/products/sheet-sentry-en.webp",
+            "subjectOf": { "@type": "WebPage", "url": "https://selimoglu.org/sheet-sentry/" },
+            "sameAs": ["https://github.com/ufodia/sheet-sentry"],
+            "author": {
+              "@type": "Person",
+              "@id": "https://selimoglu.org/#founder",
+              "name": "Yusuf Selimoğlu",
+              "url": "https://selimoglu.org/"
+            },
+            "publisher": {
+              "@type": "Organization",
+              "@id": "https://selimoglu.org/#atelier",
+              "name": "Selimoglu Idea Foundry",
+              "url": "https://selimoglu.org/"
+            }
+          }
+        ]
+      }
+    </script>
     <meta name="theme-color" content="#0d1f14" />
     <meta name="color-scheme" content="dark" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content="Sheet Sentry — Review every formula an AI touched in your workbook" />
-    <meta
-      property="og:description"
-      content="An AI 'tidied up' your model. Did it hardcode a total, shrink a SUM or hide an error? Sheet Sentry shows you, locally."
-    />
-    <meta property="og:image" content="/og-image.png" />
-    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -32,7 +80,7 @@
           <path d="M11 77C32 93 60 85 60 75C60 62 25 62 9 45C19 62 55 66 55 75C55 84 30 87 11 77Z" />
           <path d="M79 4C80 16 84 21 95 22C84 23 80 27 79 40C77 27 74 23 62 22C74 21 77 16 79 4Z" /></svg
         >Selimoglu</a
-      ><a href="https://selimoglu.org/#project-sheet"><span aria-hidden="true">←</span> Back to the studio</a>
+      ><a href="https://selimoglu.org/sheet-sentry/"><span aria-hidden="true">←</span> Back to the studio</a>
     </nav>
     <header class="topbar">
       <a class="brand" href="/" aria-label="Sheet Sentry home">
