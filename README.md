@@ -140,9 +140,10 @@ npm run review -- original.xlsx edited.xlsx [--json report.json] [--csv changes.
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | nothing at or above `--fail-on` (default: `critical`) and all required formulas are present |
+| `0` | nothing at or above `--fail-on` (default: `critical`) and all requested assertions pass |
 | `1` | at least one change at or above `--fail-on`, or a required formula is missing |
 | `2` | usage, workbook or report-output error |
+| `3` | a required formula has no saved result, with no other failing checks |
 
 Report paths must differ from both inputs and from one another. Existing input aliases, including symbolic links and hard links, are checked before writing. `--help` prints usage and exits `0`. Review reports can contain sensitive workbook content; protect them accordingly.
 
@@ -153,6 +154,8 @@ npm run review -- original.xlsx edited.xlsx --require-formula 'Budget!B5' --requ
 ```
 
 Use the exact sheet name and an A1 address. The check uses the edited workbook's physical cell coordinates, so update the address if a row moves. It checks for the presence of a formula, including a shared formula, and does not validate its meaning or calculated result. Structured references and complex formulas still need manual review. Missing sheets, cells, or formulas produce exit `1` and a message on stderr. Invalid addresses produce exit `2`. Assertions are reported on stderr and affect the exit code; the comparison report remains unchanged.
+
+To require a saved result for a particular formula, use `--require-cached-value 'Budget!B5'`. Repeat the option for multiple cells. A missing formula fails with exit `1`. If the formula exists but its saved value is missing, the CLI exits `3` and names the cell on stderr. A detected change at the configured severity threshold or another failed assertion takes precedence and exits `1`. The option checks availability only. Saved values may be stale or contain spreadsheet errors, and Sheet Sentry does not recalculate them.
 
 <details>
 <summary><b>Example: the review printed for the demo</b></summary>

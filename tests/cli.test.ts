@@ -20,6 +20,19 @@ const run = (...args: string[]) =>
   });
 
 describe('CLI file and option contracts', () => {
+  it('reports unavailable cached formula values separately from failures', () => {
+    const cached = path.join(directory, 'cached.xlsx');
+    const uncached = path.join(directory, 'uncached.xlsx');
+    writeFileSync(cached, writeWorkbook([{ name: 'S', cells: { A1: { f: '1-1', v: 0 } } }]));
+    writeFileSync(uncached, writeWorkbook([{ name: 'S', cells: { A1: { f: '1-1' } } }]));
+    expect(run(cached, cached, '--require-cached-value', 'S!A1').status).toBe(0);
+    const missing = run(cached, uncached, '--require-cached-value', 'S!A1');
+    expect(missing.status).toBe(3);
+    expect(missing.stderr).toContain('Required cached formula value unavailable: S!A1');
+    expect(run(cached, uncached).status).toBe(0);
+    expect(run(cached, uncached, '--require-cached-value', 'S!B1').status).toBe(1);
+    expect(run(cached, uncached, '--require-cached-value', 'S!XFE1').status).toBe(2);
+  });
   it('prints help successfully and rejects unknown, duplicate or missing options', () => {
     expect(run('--help').status).toBe(0);
     for (const args of [

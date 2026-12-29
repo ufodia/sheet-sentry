@@ -4,7 +4,7 @@
  *   npm run review -- original.xlsx edited.xlsx [--json report.json] [--csv changes.csv] [--fail-on high]
  *
  * Exit codes: 0 = no change at or above --fail-on, 1 = changes at or above
- * --fail-on, 2 = usage or file error.
+ * --fail-on or a failed assertion, 2 = usage or file error, 3 = required cached value unavailable.
  */
 import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +17,7 @@ const LEVELS: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
 async function main(argv: string[]): Promise<number> {
   const usage =
-    'Usage: npm run review -- <original.xlsx> <edited.xlsx> [--json file] [--csv file] [--fail-on critical|high|medium|low|info] [--require-formula Sheet!A1]...';
+    'Usage: npm run review -- <original.xlsx> <edited.xlsx> [--json file] [--csv file] [--fail-on critical|high|medium|low|info] [--require-formula Sheet!A1]... [--require-cached-value Sheet!A1]...';
   if (argv.length === 1 && argv[0] === '--help') {
     console.log(usage);
     return 0;
@@ -25,28 +25,29 @@ async function main(argv: string[]): Promise<number> {
   const positional: string[] = [];
   const flags = new Map<string, string>();
   const requiredFormulas: { sheet: string; cell: string }[] = [];
+  const requiredValues: { sheet: string; cell: string }[] = [];
   let options = true;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (options && arg === '--') options = false;
     else if (options && arg.startsWith('--')) {
       const name = arg.slice(2);
-      if (name === 'require-formula') {
+      if (name === 'require-formula' || name === 'require-cached-value') {
         const value = argv[++i] ?? '';
         const separator = value.lastIndexOf('!');
         const sheet = value.slice(0, separator);
         const cell = value.slice(separator + 1).toUpperCase();
         if (separator < 1 || sheet.startsWith('--') || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(cell)) {
-          console.error(`Invalid or missing --require-formula address: ${value}\n${usage}`);
+          console.error(`Invalid or missing --${name} address: ${value}\n${usage}`);
           return 2;
         }
         try {
           parseAddress(cell);
         } catch {
-          console.error(`--require-formula address is outside Excel's limits: ${value}`);
+          console.error(`--${name} address is outside Excel's limits: ${value}`);
           return 2;
         }
-        requiredFormulas.push({ sheet, cell });
+        (name === 'require-formula' ? requiredFormulas : requiredValues).push({ sheet, cell });
         continue;
       }
       if (
@@ -73,6 +74,7 @@ async function main(argv: string[]): Promise<number> {
   const [a, b] = positional;
   let result;
   const formulaFailures: string[] = [];
+  const unavailableValues: string[] = [];
   try {
     // Reject aliases too: an output symlink or hard link must never overwrite either input.
     const inputs = await Promise.all([a, b].map(fileIdentity));
@@ -89,6 +91,11 @@ async function main(argv: string[]): Promise<number> {
       const target = edited.sheets.find((s) => s.name === sheet)?.cells.get(cell);
       if (!target?.formula) formulaFailures.push(`${sheet}!${cell}`);
     }
+    for (const { sheet, cell } of requiredValues) {
+      const target = edited.sheets.find((s) => s.name === sheet)?.cells.get(cell);
+      if (!target?.formula) formulaFailures.push(`${sheet}!${cell}`);
+      else if (target.value === undefined) unavailableValues.push(`${sheet}!${cell}`);
+    }
     result = compareWorkbooks(original, edited);
   } catch (error) {
     console.error(`Could not review the workbooks: ${(error as Error).message}`);
@@ -104,9 +111,10 @@ async function main(argv: string[]): Promise<number> {
   }
   process.stdout.write(markdownReport(result, files));
   for (const cell of formulaFailures) console.error(`Required formula missing in edited workbook: ${cell}`);
+  for (const cell of unavailableValues) console.error(`Required cached formula value unavailable: ${cell}`);
   const threshold = LEVELS.indexOf(failOn);
   const failing = LEVELS.slice(0, threshold + 1).reduce((n, s) => n + result.counts[s], 0);
-  return failing > 0 || formulaFailures.length > 0 ? 1 : 0;
+  return failing > 0 || formulaFailures.length > 0 ? 1 : unavailableValues.length > 0 ? 3 : 0;
 }
 
 async function fileIdentity(file: string) {
