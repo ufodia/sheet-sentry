@@ -11,24 +11,44 @@ import path from 'node:path';
 import { compareWorkbooks, type Severity } from './core/compare.ts';
 import { csvReport, jsonReport, markdownReport } from './core/report.ts';
 import { readWorkbook } from './core/xlsx.ts';
+import { parseAddress } from './core/refs.ts';
 
 const LEVELS: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
 async function main(argv: string[]): Promise<number> {
   const usage =
-    'Usage: npm run review -- <original.xlsx> <edited.xlsx> [--json file] [--csv file] [--fail-on critical|high|medium|low|info]';
+    'Usage: npm run review -- <original.xlsx> <edited.xlsx> [--json file] [--csv file] [--fail-on critical|high|medium|low|info] [--require-formula Sheet!A1]...';
   if (argv.length === 1 && argv[0] === '--help') {
     console.log(usage);
     return 0;
   }
   const positional: string[] = [];
   const flags = new Map<string, string>();
+  const requiredFormulas: { sheet: string; cell: string }[] = [];
   let options = true;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (options && arg === '--') options = false;
     else if (options && arg.startsWith('--')) {
       const name = arg.slice(2);
+      if (name === 'require-formula') {
+        const value = argv[++i] ?? '';
+        const separator = value.lastIndexOf('!');
+        const sheet = value.slice(0, separator);
+        const cell = value.slice(separator + 1).toUpperCase();
+        if (separator < 1 || sheet.startsWith('--') || !/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(cell)) {
+          console.error(`Invalid or missing --require-formula address: ${value}\n${usage}`);
+          return 2;
+        }
+        try {
+          parseAddress(cell);
+        } catch {
+          console.error(`--require-formula address is outside Excel's limits: ${value}`);
+          return 2;
+        }
+        requiredFormulas.push({ sheet, cell });
+        continue;
+      }
       if (
         !['json', 'csv', 'fail-on'].includes(name) ||
         flags.has(name) ||
@@ -52,6 +72,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const [a, b] = positional;
   let result;
+  const formulaFailures: string[] = [];
   try {
     // Reject aliases too: an output symlink or hard link must never overwrite either input.
     const inputs = await Promise.all([a, b].map(fileIdentity));
@@ -62,10 +83,13 @@ async function main(argv: string[]): Promise<number> {
       if ([...inputs, ...outputs.slice(0, i)].some((file) => sameFile(file, outputs[i])))
         throw new Error('Report outputs must be separate files and must not overwrite an input workbook.');
     }
-    result = compareWorkbooks(
-      readWorkbook(new Uint8Array(await readFile(a))),
-      readWorkbook(new Uint8Array(await readFile(b))),
-    );
+    const original = readWorkbook(new Uint8Array(await readFile(a)));
+    const edited = readWorkbook(new Uint8Array(await readFile(b)));
+    for (const { sheet, cell } of requiredFormulas) {
+      const target = edited.sheets.find((s) => s.name === sheet)?.cells.get(cell);
+      if (!target?.formula) formulaFailures.push(`${sheet}!${cell}`);
+    }
+    result = compareWorkbooks(original, edited);
   } catch (error) {
     console.error(`Could not review the workbooks: ${(error as Error).message}`);
     return 2;
@@ -79,9 +103,10 @@ async function main(argv: string[]): Promise<number> {
     return 2;
   }
   process.stdout.write(markdownReport(result, files));
+  for (const cell of formulaFailures) console.error(`Required formula missing in edited workbook: ${cell}`);
   const threshold = LEVELS.indexOf(failOn);
   const failing = LEVELS.slice(0, threshold + 1).reduce((n, s) => n + result.counts[s], 0);
-  return failing > 0 ? 1 : 0;
+  return failing > 0 || formulaFailures.length > 0 ? 1 : 0;
 }
 
 async function fileIdentity(file: string) {

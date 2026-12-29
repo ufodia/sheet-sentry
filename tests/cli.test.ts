@@ -62,6 +62,29 @@ describe('CLI file and option contracts', () => {
     expect(run(original, changed).status).toBe(0);
     expect(run(original, changed, '--fail-on', 'medium').status).toBe(1);
   });
+  it('checks required formulas in the edited workbook without changing default behavior', () => {
+    const formulaFile = path.join(directory, 'formula.xlsx');
+    writeFileSync(formulaFile, writeWorkbook([{ name: 'Budget 2026', cells: { A1: { f: '1+1' }, B1: 2 } }]));
+    expect(run(formulaFile, formulaFile, '--require-formula', 'Budget 2026!a1').status).toBe(0);
+    const missing = run(
+      formulaFile,
+      formulaFile,
+      '--require-formula',
+      'Budget 2026!A1',
+      '--require-formula',
+      'Budget 2026!B1',
+    );
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('Budget 2026!B1');
+    expect(run(formulaFile, formulaFile, '--require-formula', 'Missing!A1').status).toBe(1);
+    expect(run(formulaFile, formulaFile, '--require-formula', 'Budget 2026!C1').status).toBe(1);
+    expect(run(formulaFile, formulaFile).status).toBe(0);
+  });
+  it('rejects malformed or out-of-bounds required formula addresses', () => {
+    for (const address of ['A1', '!A1', 'S!A0', 'S!XFE1', 'S!A1048577', 'S!A1:B2'])
+      expect(run(original, edited, '--require-formula', address).status).toBe(2);
+    expect(run(original, edited, '--require-formula').status).toBe(2);
+  });
   it('accepts an openpyxl resave with empty formula caches', () => {
     const report = path.join(directory, 'openpyxl-review.json');
     const result = run('examples/q3-budget.xlsx', 'tests/fixtures/q3-budget-openpyxl.xlsx', '--json', report);

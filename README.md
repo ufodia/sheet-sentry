@@ -140,11 +140,19 @@ npm run review -- original.xlsx edited.xlsx [--json report.json] [--csv changes.
 
 | Exit code | Meaning |
 | --- | --- |
-| `0` | nothing at or above `--fail-on` (default: `critical`) |
-| `1` | at least one change at or above `--fail-on` |
+| `0` | nothing at or above `--fail-on` (default: `critical`) and all required formulas are present |
+| `1` | at least one change at or above `--fail-on`, or a required formula is missing |
 | `2` | usage, workbook or report-output error |
 
 Report paths must differ from both inputs and from one another. Existing input aliases, including symbolic links and hard links, are checked before writing. `--help` prints usage and exits `0`. Review reports can contain sensitive workbook content; protect them accordingly.
+
+To assert that specific cells still contain formulas in the edited workbook, repeat `--require-formula`:
+
+```sh
+npm run review -- original.xlsx edited.xlsx --require-formula 'Budget!B5' --require-formula 'Budget!C5'
+```
+
+Use the exact sheet name and an A1 address. The check uses the edited workbook's physical cell coordinates, so update the address if a row moves. It checks for the presence of a formula, including a shared formula, and does not validate its meaning or calculated result. Structured references and complex formulas still need manual review. Missing sheets, cells, or formulas produce exit `1` and a message on stderr. Invalid addresses produce exit `2`. Assertions are reported on stderr and affect the exit code; the comparison report remains unchanged.
 
 <details>
 <summary><b>Example: the review printed for the demo</b></summary>
